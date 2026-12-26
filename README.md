@@ -2,6 +2,14 @@
 
 一个猎人在地上跑的小游戏：带着枪和网出门捕猎，天黑前回家。
 
+## 截图
+
+![白天在家：兽栏里有一只驯服并喂饱的兔子](screenshots/day.png)
+
+![夜晚：狼群在野外追猎人](screenshots/night.png)
+
+![大地图：家园、猎场、动物位置和驯服图鉴](screenshots/map.png)
+
 ## 怎么玩
 
 用浏览器（Chrome / Edge / Safari）直接打开 `index.html` 就能玩，不需要安装任何东西。
