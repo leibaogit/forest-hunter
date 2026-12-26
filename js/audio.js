@@ -75,6 +75,11 @@
       case 'dusk': tone('sine', 392, 392, 0.2, 0.3); tone('sine', 311, 311, 0.4, 0.3, 0.22); break;
       case 'win': [523, 659, 784, 1047].forEach((f, i) => tone('sine', f, f, 0.22, 0.4, i * 0.14)); break;
       case 'over': tone('sawtooth', 220, 55, 1.1, 0.5); break;
+      case 'roar': tone('sawtooth', 70, 38, 0.9, 0.6); noise(0.7, 0.5, 300, 90); tone('square', 110, 60, 0.5, 0.3, 0.2); break;
+      case 'octoHit': tone('sawtooth', 150, 70, 0.16, 0.5); noise(0.14, 0.45, 900, 300); break;
+      case 'gate': tone('square', 140, 90, 0.09, 0.4); noise(0.1, 0.4, 500, 200, 0.05); break;
+      case 'crash': noise(0.4, 0.9, 900, 150); tone('sawtooth', 120, 50, 0.3, 0.5); break;
+      case 'splash': noise(0.45, 0.7, 1400, 300); tone('sine', 420, 160, 0.25, 0.3); break;
     }
   };
 })();

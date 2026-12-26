@@ -18,6 +18,24 @@
   W.homeExpanded = { x: HOME.x - 26, y: HOME.y - 26, w: HOME.w + 52, h: HOME.h + 52 };
   W.homeCenter = U.rectCenter(HOME);
   W.ZONE_NAME = { home: '家园', forest: '森林', meadow: '草原', hills: '山地', lake: '湖泊', woodland: '林地' };
+  // 院门：ox/oy 是门外落脚点，ix/iy 是门里落脚点（夜里狼群从这里进来）
+  W.gates = [
+    { name: '南门', cx: (GATE_S.x1 + GATE_S.x2) / 2, cy: HOME.y + HOME.h, ox: (GATE_S.x1 + GATE_S.x2) / 2, oy: HOME.y + HOME.h + 50, ix: (GATE_S.x1 + GATE_S.x2) / 2, iy: HOME.y + HOME.h - 40 },
+    { name: '东门', cx: HOME.x + HOME.w, cy: (GATE_E.y1 + GATE_E.y2) / 2, ox: HOME.x + HOME.w + 50, oy: (GATE_E.y1 + GATE_E.y2) / 2, ix: HOME.x + HOME.w - 40, iy: (GATE_E.y1 + GATE_E.y2) / 2 },
+  ];
+  // 院门道具：装在院门上（g.door），关着的时候挡人挡狼，狼会把它抓坏
+  W.DOOR_HP = 800000000000000;
+  const T = 10; // 围栏厚度
+  W.gates[0].doorRect = { x: GATE_S.x1, y: HOME.y + HOME.h - T, w: GATE_S.x2 - GATE_S.x1, h: T };
+  W.gates[1].doorRect = { x: HOME.x + HOME.w - T, y: GATE_E.y1, w: T, h: GATE_E.y2 - GATE_E.y1 };
+  W.gates[0].sortY = HOME.y + HOME.h;
+  W.gates[1].sortY = GATE_E.y2;
+  // 兽栏门（南面）：oy 在栏外，iy 在栏里
+  W.penGate = { cx: (PEN.gateX1 + PEN.gateX2) / 2, oy: PEN.y + PEN.h + 26, iy: PEN.y + PEN.h - 30 };
+  // 池塘：把捕回来的鱼放在这里养大
+  W.pond = { x: 1575, y: 1478, rx: 72, ry: 46 };
+  W.pondD = (x, y) => Math.hypot((x - W.pond.x) / W.pond.rx, (y - W.pond.y) / W.pond.ry);
+  W.cabinExpanded = { x: CABIN.x - 22, y: CABIN.y - 22, w: CABIN.w + 44, h: CABIN.h + 44 };
 
   W.wave = (x, k) => (k === 0 ? 60 * Math.sin(x * 0.004) + 35 * Math.sin(x * 0.011 + 1.3) : 50 * Math.sin(x * 0.005 + 2) + 30 * Math.sin(x * 0.013));
   W.waveY = (y) => 55 * Math.sin(y * 0.006) + 30 * Math.sin(y * 0.015 + 0.7);
@@ -94,6 +112,7 @@
 
   W.build = function () {
     W.rects = makeRects();
+    for (const g of W.gates) g.door = null;
     W.trees = []; W.rocks = []; W.bushes = []; W.ripples = [];
     const r = U.rng(20251226);
     const cell = 60;
@@ -263,6 +282,28 @@
     path([[1800, 1450], [1965, 1450], [1965, 1382]], 40, 0.95);
     path([[1965, 1450], [2120, 1450]], 40, 0.95);
     path([[2120, 1450], [2300, 1450]], 36, 0.5);
+    // 池塘：石沿 + 水
+    g.save();
+    g.beginPath(); g.ellipse(W.pond.x, W.pond.y, W.pond.rx + 8, W.pond.ry + 8, 0, 0, TAU);
+    g.fillStyle = '#7d7868'; g.fill();
+    for (let i = 0; i < 24; i++) {
+      const a = (i / 24) * TAU;
+      g.fillStyle = i % 2 ? '#a8a290' : '#8f8a7a';
+      U.ell(g, W.pond.x + Math.cos(a) * (W.pond.rx + 4), W.pond.y + Math.sin(a) * (W.pond.ry + 4), 8, 5.5, a);
+    }
+    g.beginPath(); g.ellipse(W.pond.x, W.pond.y, W.pond.rx, W.pond.ry, 0, 0, TAU);
+    const pg = g.createRadialGradient(W.pond.x - 18, W.pond.y - 14, 4, W.pond.x, W.pond.y, W.pond.rx);
+    pg.addColorStop(0, '#8fd0e6'); pg.addColorStop(1, '#3f86ad');
+    g.fillStyle = pg; g.fill();
+    g.lineWidth = 3; g.strokeStyle = 'rgba(255,255,255,0.35)'; g.stroke();
+    for (let i = 0; i < 6; i++) {
+      const a = r() * TAU, k = 0.25 + r() * 0.55;
+      g.fillStyle = '#4f9a52';
+      U.ell(g, W.pond.x + Math.cos(a) * W.pond.rx * k, W.pond.y + Math.sin(a) * W.pond.ry * k, 6, 4.5);
+    }
+    g.fillStyle = '#3f2613'; g.font = 'bold 14px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText('池塘', W.pond.x, W.pond.y + W.pond.ry + 22);
+    g.restore();
     // 兽栏：踩实的泥地
     g.fillStyle = 'rgba(176,150,100,0.75)';
     g.fillRect(PEN.x, PEN.y, PEN.w, PEN.h);
@@ -297,7 +338,8 @@
   };
 
   // ---------- 碰撞 ----------
-  // 把圆推出所有障碍物。opt.fly: 飞行（忽略树石湖水）；opt.noHome: 猎食者不能进家园
+  // 把圆推出所有障碍物。opt.fly: 飞行（忽略树石湖水）；opt.noHome: 猎食者不能进家园；
+  // opt.noCabin: 进不了木屋；opt.swim: 可以下水（章鱼被打死之后，或者正被章鱼往水里拖）
   W.collide = function (o, rad, opt) {
     opt = opt || {};
     const m = rad + 6;
@@ -314,11 +356,14 @@
         const k = K[i], dx = o.x - k.x, dy = o.y - k.y, rr = rad + k.r * 0.85;
         if (dx * dx + dy * dy < rr * rr) U.pushOutCircle(o, rad, k.x, k.y, k.r * 0.85);
       }
-      U.pushOutEllipse(o, rad, LAKE.x, LAKE.y, LAKE.rx, LAKE.ry);
+      if (!opt.swim) U.pushOutEllipse(o, rad, LAKE.x, LAKE.y, LAKE.rx, LAKE.ry);
+      U.pushOutEllipse(o, rad, W.pond.x, W.pond.y, W.pond.rx, W.pond.ry);
+      for (const g of W.gates) if (g.door && g.door.closed) U.pushOutRect(o, rad, g.doorRect);
     }
     const Q = W.rects;
     for (let i = 0; i < Q.length; i++) U.pushOutRect(o, rad, Q[i]);
     if (opt.noHome) U.pushOutRect(o, rad, W.homeExpanded);
+    if (opt.noCabin) U.pushOutRect(o, rad, W.cabinExpanded);
   };
   // 子弹被挡住的位置（树干、岩石、墙），返回 t 或 -1
   W.rayBlock = function (x1, y1, x2, y2) {
@@ -471,6 +516,61 @@
   }
 
   // 把视野内的静态物体加入绘制列表（按 y 排序，和角色一起画）
+  // 院门：关着是一排横木板，开着是两扇板向院内打开
+  function drawGate(ctx, g) {
+    const d = g.door;
+    if (!d) return;
+    const sh = d.shake > 0 ? Math.sin(d.shake * 70) * 2.5 : 0;
+    ctx.save();
+    ctx.translate(sh, 0);
+    ctx.strokeStyle = '#3f2613'; ctx.lineWidth = 1.5;
+    if (g.oy > g.cy) {
+      // 南门：门板沿东西方向横在缺口上
+      if (d.closed) {
+        ctx.fillStyle = '#6e4a2a'; ctx.fillRect(g.cx - 30, g.cy - 24, 60, 6);
+        ctx.fillStyle = '#a8743e'; ctx.fillRect(g.cx - 30, g.cy - 18, 60, 18);
+        ctx.strokeRect(g.cx - 29.25, g.cy - 17.25, 58.5, 16.5);
+        ctx.fillStyle = '#8a5c30';
+        for (let x = g.cx - 18; x < g.cx + 30; x += 12) ctx.fillRect(x - 0.75, g.cy - 18, 1.5, 18);
+        ctx.fillStyle = '#5f3b20'; ctx.fillRect(g.cx - 30, g.cy - 11, 60, 4);
+      } else {
+        for (const sx of [-1, 1]) {
+          const x = g.cx + sx * 30 - (sx > 0 ? 8 : 0);
+          ctx.fillStyle = '#a8743e'; ctx.fillRect(x, g.cy - 62, 8, 56);
+          ctx.strokeRect(x + 0.75, g.cy - 61.25, 6.5, 54.5);
+        }
+      }
+    } else {
+      // 东门：门板沿南北方向横在缺口上
+      if (d.closed) {
+        ctx.fillStyle = '#6e4a2a'; ctx.fillRect(g.cx - 22, g.cy - 30, 6, 60);
+        ctx.fillStyle = '#a8743e'; ctx.fillRect(g.cx - 16, g.cy - 30, 16, 60);
+        ctx.strokeRect(g.cx - 15.25, g.cy - 29.25, 14.5, 58.5);
+        ctx.fillStyle = '#8a5c30';
+        for (let y = g.cy - 18; y < g.cy + 30; y += 12) ctx.fillRect(g.cx - 16, y - 0.75, 16, 1.5);
+        ctx.fillStyle = '#5f3b20'; ctx.fillRect(g.cx - 9, g.cy - 30, 4, 60);
+      } else {
+        for (const sy of [-1, 1]) {
+          const y = g.cy + sy * 30 - (sy > 0 ? 8 : 0);
+          ctx.fillStyle = '#a8743e'; ctx.fillRect(g.cx - 62, y, 56, 8);
+          ctx.strokeRect(g.cx - 61.25, y + 0.75, 54.5, 6.5);
+        }
+      }
+    }
+    ctx.restore();
+  }
+  // 院门的耐久条（照明之后绘制）
+  W.drawGateStatus = function (ctx, g) {
+    const d = g.door;
+    if (!d || (!d.closed && d.hp >= d.max)) return;
+    const f = U.clamp(d.hp / d.max, 0, 1), w = 44;
+    const x = g.cx - w / 2, y = (g.oy > g.cy ? g.cy : g.cy - 30) - 44;
+    ctx.fillStyle = 'rgba(0,0,0,0.55)'; ctx.fillRect(x - 1, y - 1, w + 2, 7);
+    ctx.fillStyle = f > 0.35 ? '#f0b03a' : '#ff4b3e'; ctx.fillRect(x, y, w * f, 5);
+    ctx.fillStyle = '#fff'; ctx.font = 'bold 11px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
+    ctx.fillText(g.name + (d.closed ? '（关）' : '（开）'), g.cx, y - 4);
+  };
+
   W.addDrawables = function (list, vx, vy, vw, vh) {
     const pad = 70;
     const vis = (x, y) => x > vx - pad && x < vx + vw + pad && y > vy - pad && y < vy + vh + pad;
@@ -487,6 +587,7 @@
     if (vis(W.table.x + 35, W.table.y + 23)) list.push({ y: W.table.y + W.table.h, draw: () => drawTable(ctxRef) });
     if (vis(W.chest.x + 22, W.chest.y + 16)) list.push({ y: W.chest.y + W.chest.h, draw: () => drawChest(ctxRef) });
     if (vis(PEN.gateX2 + 16, PEN.y + PEN.h + 26)) list.push({ y: PEN.y + PEN.h + 28, draw: () => drawSign(ctxRef) });
+    for (const g of W.gates) if (g.door && vis(g.cx, g.cy)) list.push({ y: g.sortY, draw: () => drawGate(ctxRef, g) });
   };
   let ctxRef = null;
   W.setCtx = (c) => { ctxRef = c; };

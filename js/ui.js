@@ -9,8 +9,9 @@
   const el = {};
   const IDS = ['hud', 'day-label', 'phase-label', 'clock', 'daybar-now', 'hp-fill', 'hp-text', 'hunger-fill', 'hunger-text',
     'quest-list', 'codex-line', 'home-panel', 'pen-summary', 'btn-eat-berry', 'btn-eat-meat', 'btn-feed-all', 'btn-sleep',
-    'prompt', 'tool-gun', 'tool-net', 'ammo-text', 'net-text', 'inv-berry', 'inv-meat', 'carry-slots', 'toasts', 'banner',
-    'banner-title', 'banner-sub', 'home-arrow', 'home-dist', 'btn-mute', 'minimap', 'bigmap', 'codex-list', 'fade'];
+    'prompt', 'tool-gun', 'tool-net', 'ammo-text', 'net-text', 'inv-berry', 'inv-meat', 'inv-fish', 'inv-door', 'carry-slots', 'toasts', 'banner',
+    'banner-title', 'banner-sub', 'home-arrow', 'home-dist', 'btn-mute', 'minimap', 'bigmap', 'codex-list', 'fade',
+    'btn-eat-fish', 'pond-summary', 'boss', 'boss-hp', 'boss-hp-text', 'boss-time', 'boss-time-text'];
 
   function setText(e, t) { if (e._t !== t) { e._t = t; e.textContent = t; } }
   function setW(e, pct) { const v = pct.toFixed(1) + '%'; if (e._w !== v) { e._w = v; e.style.width = v; } }
@@ -22,6 +23,7 @@
     const bind = (id, fn) => $(id).addEventListener('click', (e) => { e.currentTarget.blur(); fn(); });
     bind('btn-eat-berry', () => H.eat('berry'));
     bind('btn-eat-meat', () => H.eat('meat'));
+    bind('btn-eat-fish', () => H.eat('fish'));
     bind('btn-feed-all', () => H.feedAll());
     bind('btn-sleep', () => H.sleep());
     bind('btn-mute', () => UI.toggleMute());
@@ -40,6 +42,9 @@
       { t: '驯服它', d: s.tamed > 0 },
       { t: '给驯服的动物喂食', d: s.fed > 0 },
       { t: '用枪打死动物，得到肉', d: s.kills > 0 },
+      { t: '击毙湖里的大章鱼', d: s.octoKills > 0 },
+      { t: '下湖捕鱼', d: s.fishCaught > 0 },
+      { t: '把鱼放进池塘养大', d: s.pondAdded > 0 },
       { t: '在木屋里吃饭', d: s.ate },
       { t: '天黑前回家，上床睡觉', d: s.slept },
       { t: '驯服全部 8 种动物（' + kinds + ' / 8）', d: kinds >= 8 },
@@ -87,6 +92,8 @@
     setText(el['net-text'], p.netCd > 0 ? '收回中…' : '就绪');
     setText(el['inv-berry'], String(G.inv.berry));
     setText(el['inv-meat'], String(G.inv.meat));
+    setText(el['inv-fish'], String(G.inv.fish));
+    setText(el['inv-door'], String(G.inv.door));
     const sig = p.carry.map((a) => a.sp).join(',');
     if (el['carry-slots']._sig !== sig) {
       el['carry-slots']._sig = sig;
@@ -126,13 +133,20 @@
       if (el['pen-summary']._t !== txt) { el['pen-summary']._t = txt; el['pen-summary'].textContent = txt; el['pen-summary'].style.whiteSpace = 'pre-line'; }
       setDis(el['btn-eat-berry'], !inCabin || G.inv.berry <= 0 || p.hunger >= 95);
       setDis(el['btn-eat-meat'], !inCabin || G.inv.meat <= 0 || p.hunger >= 95);
+      setDis(el['btn-eat-fish'], !inCabin || G.inv.fish <= 0 || p.hunger >= 95);
       setDis(el['btn-feed-all'], tamedN === 0);
-      setDis(el['btn-sleep'], !inCabin || G.phase === 'morning' || G.phase === 'noon');
+      setDis(el['btn-sleep'], !inCabin || G.phase !== 'night' || H.wolvesOut());
+      // 池塘
+      const pond = G.lake.pond, grown = FH.L.pondGrown();
+      let ptxt = pond.length
+        ? '池塘：' + pond.length + ' / ' + FH.L.CFG.pondMax + ' 条鱼' + (grown ? '（' + grown + ' 条已长大）' : '（每天早上长大一圈）')
+        : '池塘里还没有鱼：去湖里捕几条回来';
+      if (el['pond-summary']._t !== ptxt) { el['pond-summary']._t = ptxt; el['pond-summary'].textContent = ptxt; }
     }
 
     // 交互提示
     const it = G.over || G.sleeping ? null : H.find();
-    const ptxt = H.promptText(it);
+    const ptxt = [H.promptText(it), G.over || G.sleeping ? '' : H.gatePrompt()].filter(Boolean).join('　·　');
     show(el.prompt, !!ptxt);
     if (ptxt) setText(el.prompt, ptxt);
 
@@ -153,12 +167,23 @@
 
     // 拾取提示合并
     const acc = G.pickAcc;
-    if (acc.berry || acc.meat) {
+    if (acc.berry || acc.meat || acc.fish) {
       const parts = [];
       if (acc.berry) parts.push(A.FOOD_NAME.berry + ' +' + acc.berry);
       if (acc.meat) parts.push(A.FOOD_NAME.meat + ' +' + acc.meat);
+      if (acc.fish) parts.push(A.FOOD_NAME.fish + ' +' + acc.fish);
       UI.toast('拾取：' + parts.join('、'), 'good');
-      acc.berry = 0; acc.meat = 0;
+      acc.berry = 0; acc.meat = 0; acc.fish = 0;
+    }
+
+    // 大章鱼：血量、限时
+    const fight = G.lake.fight, octo = G.lake.octo;
+    show(el.boss, !!fight);
+    if (fight && octo) {
+      setW(el['boss-hp'], (octo.hp / octo.maxHp) * 100);
+      setText(el['boss-hp-text'], String(Math.max(0, octo.hp)));
+      setW(el['boss-time'], (1 - fight.t / fight.limit) * 100);
+      setText(el['boss-time-text'], String(Math.max(0, Math.ceil(fight.limit - fight.t))));
     }
 
     el.fade.style.opacity = G.fade.toFixed(2);
@@ -174,7 +199,7 @@
     c.textAlign = 'center'; c.textBaseline = 'middle';
     c.font = 'bold ' + (big ? 26 : 22) + 'px sans-serif';
     c.lineWidth = 4; c.strokeStyle = 'rgba(0,0,0,0.55)'; c.fillStyle = 'rgba(255,255,255,0.92)';
-    const labels = [['森林', 1250, 420], ['草原', 1500, 2220], ['山地', 3180, 1250], ['湖泊', 620, 1320]];
+    const labels = [['森林', 1250, 420], ['草原', 1500, 2220], ['山地', 3180, 1250], ['湖泊', 620, 1000]];
     for (const l of labels) { c.strokeText(l[0], l[1] * sx, l[2] * sy); c.fillText(l[0], l[1] * sx, l[2] * sy); }
     // 家园
     const hm = W.home;
@@ -187,6 +212,14 @@
     c.beginPath(); c.moveTo(hx - hs, hy); c.lineTo(hx, hy - hs); c.lineTo(hx + hs, hy); c.closePath(); c.fill();
     c.font = 'bold ' + (big ? 22 : 20) + 'px sans-serif';
     c.strokeText('家园', hx, hm.y * sy - (big ? 20 : 16)); c.fillText('家园', hx, hm.y * sy - (big ? 20 : 16));
+    // 湖里的大章鱼
+    const lk = W.lake, S = G.lake;
+    if (S.octo || !S.octoDead) {
+      const ox = (S.octo ? S.octo.x : lk.x) * sx, oy = (S.octo ? S.octo.y : lk.y) * sy;
+      c.fillStyle = '#b04ad6'; c.strokeStyle = '#ffffff'; c.lineWidth = big ? 3 : 2;
+      c.beginPath(); c.arc(ox, oy, big ? 10 : 7, 0, TAU); c.fill(); c.stroke();
+      if (big) { c.font = 'bold 18px sans-serif'; c.strokeText('章鱼', ox, oy - 18); c.fillText('章鱼', ox, oy - 18); }
+    }
     // 动物
     const blink = Math.floor(G.clock * 3) % 2 === 0;
     for (const a of G.animals) {

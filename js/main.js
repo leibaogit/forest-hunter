@@ -32,7 +32,7 @@
       FH.Audio.play('dusk');
       if (!H.inCompound(p.x, p.y)) UI.toast('天快黑了，夜里猎食者会来吃你', 'warn');
     } else if (key === 'night') {
-      UI.banner('夜晚', '猎食者出没，在木屋里睡觉最安全', 'night');
+      UI.banner('夜晚', '狼群会从院门进院子，用枪守住兽栏和池塘', 'night');
       H.startNight();
     }
   };
@@ -40,13 +40,15 @@
   G.reset = function () {
     G.day = 1; G.time = 0; G.clock = 0;
     G.over = false; G.won = false; G.paused = false; G.mapOpen = false; G.sleeping = false; G.sleepDone = false; G.fade = 0;
-    G.animals = []; G.pickups = []; G.nets = []; G.tracers = []; G.pickAcc = { berry: 0, meat: 0 };
-    G.inv = { berry: 2, meat: 0 };
-    G.stats = { caught: 0, penned: 0, tamed: 0, fed: 0, kills: 0, refunds: 0, ate: false, slept: false };
+    G.animals = []; G.pickups = []; G.nets = []; G.tracers = []; G.pickAcc = { berry: 0, meat: 0, fish: 0 };
+    G.inv = { berry: 2, meat: 0, fish: 0, door: 2 };
+    G.stats = { caught: 0, penned: 0, tamed: 0, fed: 0, kills: 0, refunds: 0, ate: false, slept: false, octoKills: 0, fishCaught: 0, pondAdded: 0, lost: 0, doorsLost: 0 };
     G.codex = {};
     A.ORDER.forEach((k) => (G.codex[k] = false));
     G.keys = {}; G.mouse.down = false; G.shake = 0; G.hurtFlash = 0;
+    G.raid = null;
     W.build();
+    FH.L.reset();
     G.player = P.create(1665, 1470);
     A.fill();
     FH.setPhase(0, true);
@@ -137,6 +139,7 @@
       case 'KeyF': H.eatAny(); break;
       case 'KeyG': H.feedAll(); break;
       case 'KeyZ': H.sleep(); break;
+      case 'KeyC': H.gateAction(); break;
       case 'Space': P.use(); break;
     }
   });
@@ -175,7 +178,9 @@
       }
       return;
     }
-    G.time += dt;
+    // 和章鱼搏斗的时候时间不走
+    const fighting = !!(G.lake && G.lake.fight);
+    if (!fighting) G.time += dt;
     if (G.time >= FH.DAY_LEN) H.newDay(false);
     else {
       let idx = 0, t = G.time;
@@ -190,6 +195,10 @@
     P.updateNets(dt);
     for (const a of G.animals) if (!a.dead) A.update(a, dt);
     G.animals = G.animals.filter((a) => !a.dead);
+    H.raidTick(dt);
+    for (const g of W.gates) if (g.door && g.door.shake > 0) g.door.shake -= dt;
+    FH.L.update(dt);
+    if (G.over) return;
     P.updatePickups(dt);
     FH.fx.update(dt);
     for (const t of G.tracers) t.t += dt;
@@ -265,6 +274,7 @@
     ctx.translate(-cx, -cy);
     W.drawGround(ctx, cx, cy, vw2, vh2);
     W.drawWater(ctx, cx, cy, vw2, vh2, G.clock);
+    FH.L.drawWater(ctx, cx, cy, vw2, vh2, G.clock);
     const vis = (x, y) => x > cx - 90 && x < cx + vw2 + 90 && y > cy - 110 && y < cy + vh2 + 90;
     const list = [];
     W.addDrawables(list, cx, cy, vw2, vh2);
@@ -274,6 +284,7 @@
     for (const n of G.nets) list.push({ y: n.y + 60, draw: () => P.drawNet(ctx, n) });
     list.sort((a, b) => a.y - b.y);
     for (const d of list) d.draw();
+    FH.L.drawOver(ctx, G.clock);
     for (const t of G.tracers) {
       ctx.strokeStyle = 'rgba(255,240,180,' + (1 - t.t / 0.09).toFixed(2) + ')';
       ctx.lineWidth = 2.5;
@@ -288,6 +299,7 @@
     ctx.scale(z, z);
     ctx.translate(-cx, -cy);
     for (const a of G.animals) if (a.state !== 'carried' && vis(a.x, a.y)) A.drawStatus(ctx, a);
+    for (const g of W.gates) if (vis(g.cx, g.cy)) W.drawGateStatus(ctx, g);
     ctx.restore();
     if (G.hurtFlash > 0) {
       ctx.fillStyle = 'rgba(220,40,30,' + (G.hurtFlash * 0.9).toFixed(3) + ')';

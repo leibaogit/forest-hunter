@@ -53,6 +53,11 @@ canvas#game { position: fixed; left: 0; top: 0; width: 100vw; height: 100vh; dis
 .mini-hint { margin-top: 4px; font-size: 11px; color: #c9c3ae; text-align: center; }
 #home-panel { pointer-events: auto; }
 #pen-summary { font-size: 12px; line-height: 1.6; color: #e9e4d2; margin-bottom: 8px; }
+#pond-summary { font-size: 12px; line-height: 1.6; color: #bfe3f2; margin-bottom: 8px; }
+#boss { position: absolute; left: 50%; bottom: 118px; transform: translateX(-50%); width: 380px; border-color: rgba(240, 110, 90, 0.6); }
+#boss .panel-title { color: #ff9c8a; }
+.fill.boss { background: linear-gradient(90deg, #8a3fd0, #d06ad6); }
+.fill.time { background: linear-gradient(90deg, #d64545, #f0c95a); }
 .btn-row { display: flex; gap: 8px; margin-bottom: 8px; }
 button {
   font: inherit; color: #f3efe2; background: rgba(255, 255, 255, 0.1); border: 1px solid rgba(255, 255, 255, 0.22);
@@ -84,6 +89,8 @@ button.primary:hover { background: #f0b44a; }
 .inv-icon { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; font-size: 13px; font-weight: 800; }
 .inv-icon.berry { background: #7a3fa0; }
 .inv-icon.meat { background: #b4483c; }
+.inv-icon.fish { background: #3f86ad; }
+.inv-icon.door { background: #8a5c30; }
 .inv-name { font-size: 11px; color: #c9c3ae; }
 .inv-num { font-size: 16px; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1.1; }
 .carry { display: flex; flex-direction: column; gap: 3px; }
@@ -149,6 +156,7 @@ button.primary:hover { background: #f0b44a; }
 .lg.fly { background: #9fd8ff; }
 .lg.pred { background: #ff4b3e; }
 .lg.netted { background: #ffe14a; }
+.lg.octo { background: #b04ad6; box-shadow: 0 0 0 2px #fff; }
 .lg.forest { background: #3a6c40; border-radius: 3px; }
 .lg.meadow { background: #92ba5c; border-radius: 3px; }
 .lg.hills { background: #807c68; border-radius: 3px; }

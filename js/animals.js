@@ -4,7 +4,7 @@
   const FH = window.FH, U = FH.U, W = FH.W, TAU = Math.PI * 2;
   const A = (FH.A = {});
   const G = FH.G;
-  const FOOD_NAME = (A.FOOD_NAME = { berry: '浆果', meat: '肉' });
+  const FOOD_NAME = (A.FOOD_NAME = { berry: '浆果', meat: '肉', fish: '鱼' });
 
   // diet: 吃什么；meat: 被打死掉几块肉；netHold: 被网住能撑几秒；tameNeed: 驯服要安抚几次
   const SPECIES = (A.SPECIES = {
@@ -28,6 +28,7 @@
       netT: 0, netMax: 1, fleeT: 0, jit: 0, wanderT: Math.random() * 3, tx: x, ty: y, moving: false,
       anim: Math.random() * 10, hitT: 0, atkCd: 0, angryT: 0, coolT: 0, prowlPh: Math.random() * TAU,
       alt: s.flying ? s.alt : 0, leaveT: 0, alpha: 1, dead: false,
+      raid: null, eatT: 0, route: null, trapped: false,
     };
   };
 
@@ -70,7 +71,7 @@
   };
 
   // 朝目标走一步；到达返回 true
-  function moveToward(a, tx, ty, speed, dt, fly, noHome) {
+  function moveToward(a, tx, ty, speed, dt, fly, noHome, noCabin) {
     const dx = tx - a.x, dy = ty - a.y, d = Math.hypot(dx, dy);
     if (d < 2 || speed <= 0) { a.moving = false; return true; }
     const step = Math.min(d, speed * dt);
@@ -78,7 +79,7 @@
     a.y += (dy / d) * step;
     if (Math.abs(dx) > 1) a.dir = dx > 0 ? 1 : -1;
     a.moving = true;
-    W.collide(a, SPECIES[a.sp].r, { fly, noHome });
+    W.collide(a, SPECIES[a.sp].r, { fly, noHome, noCabin });
     return d - step < 2;
   }
   function wander(a, dt, s) {
@@ -108,6 +109,124 @@
     moveToward(a, tx, ty, s.speed * 1.5, dt, false, true);
   }
 
+  function nearestGate(x, y) {
+    let best = W.gates[0], bd = 1e9;
+    for (const g of W.gates) {
+      const d = U.dist(x, y, g.ox, g.oy);
+      if (d < bd) { bd = d; best = g; }
+    }
+    return best;
+  }
+  // 狼咬兽栏里的动物：每口 1 点血，咬死之后当场吃掉（什么也不剩），吃完再找下一个
+  function wolfBite(a, t, ts) {
+    if (a.atkCd > 0) return;
+    a.atkCd = 1.5;
+    t.hp -= 1; t.hitT = 0.18;
+    FH.fx.burst(t.x, t.y - ts.r * 0.6, '#c0392b', 5);
+    FH.Audio.play('growl');
+    if (t.hp > 0) return;
+    t.dead = true;
+    G.stats.lost++;
+    a.eatT = 3.5;
+    FH.fx.burst(t.x, t.y - ts.r * 0.6, '#7d2b22', 10);
+    FH.UI.toast('一只' + ts.name + '被狼吃掉了！', 'bad');
+  }
+  // 院门关着：狼在门外抓门，抓坏了才能进去
+  function doorAttack(a, dt, s, g) {
+    const d = g.door;
+    if (U.dist(a.x, a.y, g.cx, g.cy) > 64) {
+      moveToward(a, g.ox, g.oy, s.chase * 0.62, dt, false, true);
+      return;
+    }
+    a.moving = false;
+    a.dir = g.cx > a.x ? 1 : -1;
+    if (a.atkCd > 0) return;
+    a.atkCd = 1.5;
+    d.hp -= 1; d.shake = 0.25;
+    FH.fx.burst(g.cx + U.rand(-14, 14), g.cy - 8, '#c9a36a', 5);
+    FH.Audio.play('growl');
+    if (d.hp <= 0) {
+      g.door = null;
+      G.stats.doorsLost++;
+      FH.fx.burst(g.cx, g.cy - 8, '#a8743e', 16);
+      FH.Audio.play('crash');
+      FH.UI.toast('狼把' + g.name + '抓坏了！', 'bad');
+    }
+  }
+  // 夜里玩家在院子里：狼从院门进来，抓兽栏里的动物和池塘里的鱼，够得着就咬人
+  function raid(a, dt, s) {
+    const p = G.player;
+    const r = a.raid || (a.raid = { stage: 0, gate: nearestGate(a.x, a.y), pen: 0, pondT: 0 });
+    if (a.eatT > 0) { a.eatT -= dt; a.moving = false; return; }
+    if (r.stage < 2 && U.inRect(a.x, a.y, W.home)) r.stage = 2; // 已经进院子了
+    if (r.stage < 2 && r.gate.door && r.gate.door.closed) { doorAttack(a, dt, s, r.gate); return; }
+    if (r.stage === 0) {
+      // 还在门外：先走到门口
+      if (moveToward(a, r.gate.ox, r.gate.oy, s.chase * 0.62, dt, false, true)) r.stage = 1;
+      return;
+    }
+    if (r.stage === 1) {
+      // 穿过院门
+      if (moveToward(a, r.gate.ix, r.gate.iy, s.chase * 0.62, dt, false, false)) r.stage = 2;
+      return;
+    }
+    const inPen = U.inRect(a.x, a.y, W.pen), pg = W.penGate;
+    const playerOpen = FH.H.inCompound(p.x, p.y) && !FH.H.inCabin(p.x, p.y);
+    const dp = U.dist(a.x, a.y, p.x, p.y);
+    let prey = null, bd = 1e9;
+    for (const t of G.animals) {
+      if (t.state !== 'penned' || t.dead) continue;
+      const d = U.dist(a.x, a.y, t.x, t.y);
+      if (d < bd) { bd = d; prey = t; }
+    }
+    const pond = G.lake ? G.lake.pond : [];
+    if (playerOpen && (dp < 130 || (!prey && !pond.length))) {
+      moveToward(a, p.x, p.y, s.chase, dt, false, false, true);
+      if (dp < s.r + p.r + 8) bite(a, s);
+      return;
+    }
+    if (prey) {
+      if (!inPen) {
+        // 先到兽栏门口，再进去
+        if (U.dist(a.x, a.y, pg.cx, pg.oy) > 36) r.pen = 0;
+        if (r.pen === 0) { if (moveToward(a, pg.cx, pg.oy, s.chase * 0.62, dt, false, false, true)) r.pen = 1; }
+        else moveToward(a, pg.cx, pg.iy, s.chase * 0.62, dt, false, false, true);
+        return;
+      }
+      r.pen = 1;
+      const ts = SPECIES[prey.sp];
+      moveToward(a, prey.x, prey.y, s.chase * 0.7, dt, false, false, true);
+      if (U.dist(a.x, a.y, prey.x, prey.y) < s.r + ts.r + 6) wolfBite(a, prey, ts);
+      return;
+    }
+    if (inPen) {
+      // 兽栏里没东西可抓了：出来
+      moveToward(a, pg.cx, pg.oy, s.chase * 0.62, dt, false, false, true);
+      return;
+    }
+    if (pond.length) {
+      const pd = W.pond;
+      if (U.dist(a.x, a.y, pd.x, pd.y) > pd.rx + 30) {
+        moveToward(a, pd.x, pd.y - pd.ry - 20, s.chase * 0.62, dt, false, false, true);
+        return;
+      }
+      a.moving = false;
+      r.pondT += dt;
+      if (r.pondT > 2.4) {
+        r.pondT = 0;
+        pond.shift();
+        G.stats.lost++;
+        FH.fx.burst(pd.x, pd.y, '#cfefff', 8);
+        FH.Audio.play('growl');
+        FH.UI.toast('狼叼走了一条池塘里的鱼！', 'bad');
+      }
+      return;
+    }
+    // 没东西可抓：在院子里转悠
+    const ang = G.clock * 0.5 + a.prowlPh;
+    moveToward(a, 1700 + Math.cos(ang) * 170, 1430 + Math.sin(ang) * 70, s.speed * 1.2, dt, false, false, true);
+  }
+
   function updateWild(a, dt) {
     const s = SPECIES[a.sp], p = G.player;
     const dx = p.x - a.x, dy = p.y - a.y, d = Math.hypot(dx, dy) || 0.001;
@@ -121,9 +240,11 @@
         if (d > 460 || safe) { a.angryT = 0; a.coolT = 3; return; }
       }
       if (!safe) {
+        a.raid = null;
         moveToward(a, p.x, p.y, s.chase, dt, false, true);
         if (d < s.r + p.r + 8) bite(a, s);
-      } else if (night) prowl(a, dt, s, G.clock);
+      } else if (night && s.behavior === 'wolf') raid(a, dt, s);
+      else if (night) prowl(a, dt, s, G.clock);
       else wander(a, dt, s);
       return;
     }
@@ -208,10 +329,19 @@
         break;
       case 'penned': updatePenned(a, dt); break;
       case 'leaving':
-        // 天亮了，夜里的猎食者撤回森林
-        a.leaveT += dt;
-        moveToward(a, a.tx, a.ty, s.flee, dt, false, true);
-        if (a.y < 46 || a.leaveT > 26) a.dead = true;
+        // 天亮了，夜里的猎食者撤回森林（在院子里的话先从院门出去）
+        if (a.trapped) {
+          // 院门全关着出不去：慢慢消失
+          a.leaveT += dt * 2.5; a.moving = false;
+          if (a.leaveT > 26) a.dead = true;
+        } else if (a.route && a.route.length) {
+          const w = a.route[0];
+          if (moveToward(a, w.x, w.y, s.flee, dt, false, false)) a.route.shift();
+        } else {
+          a.leaveT += dt;
+          moveToward(a, a.tx, a.ty, s.flee, dt, false, true);
+          if (a.y < 46 || a.leaveT > 26) a.dead = true;
+        }
         a.alpha = U.clamp((26 - a.leaveT) / 3, 0, 1);
         break;
       default: updateWild(a, dt);
@@ -274,8 +404,25 @@
   A.dawn = function () {
     for (const a of G.animals) {
       if (a.state !== 'wild' || a.sp !== 'wolf') continue;
-      a.state = 'leaving'; a.leaveT = 0;
+      a.state = 'leaving'; a.leaveT = 0; a.raid = null;
+      a.route = []; a.trapped = false;
+      if (U.inRect(a.x, a.y, W.pen)) a.route.push({ x: W.penGate.cx, y: W.penGate.oy });
+      if (U.inRect(a.x, a.y, W.home)) {
+        // 找一个没关门的院门出去；都关着就被关在院子里
+        let g = null, bd = 1e9;
+        for (const gt of W.gates) {
+          if (gt.door && gt.door.closed) continue;
+          const d = U.dist(a.x, a.y, gt.ox, gt.oy);
+          if (d < bd) { bd = d; g = gt; }
+        }
+        if (g) a.route.push({ x: g.ix, y: g.iy }, { x: g.ox, y: g.oy });
+        else a.trapped = true;
+      }
       a.tx = a.x + U.rand(-200, 200); a.ty = -80;
+      // 往北的路被家园挡住：先绕到侧面再回森林（否则会顶着南边的围栏出不去）
+      if (a.y > W.home.y - 40 && a.x > W.home.x - 40 && a.x < W.home.x + W.home.w + 40) {
+        a.tx = a.x < W.homeCenter.x ? W.home.x - 260 : W.home.x + W.home.w + 260;
+      }
     }
   };
 

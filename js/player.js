@@ -7,6 +7,7 @@
   P.MAG = 6;
   P.SPEED = 215;
   P.CARRY_MAX = 3;
+  P.FOOD_LIFE = 10; // 掉在地上的食物多少秒后消失
   const BUNDLE_COL = { rabbit: '#c9b8a4', deer: '#b5835a', boar: '#5a4636', fox: '#d9772b', duck: '#2f6b4a', eagle: '#5a3d28', wolf: '#7d8590', bear: '#5b3d28' };
 
   P.create = function (x, y) {
@@ -25,10 +26,13 @@
     if (k.KeyD || k.ArrowRight) mx += 1;
     const l = Math.hypot(mx, my);
     if (l > 0) { mx /= l; my /= l; }
-    const sp = P.SPEED * (1 - 0.07 * p.carry.length);
+    let sp = P.SPEED * (1 - 0.07 * p.carry.length);
+    const lake = G.lake;
+    if (lake && lake.fight) sp *= 0.4;               // 被章鱼缠住：使不上劲
+    else if (W.lakeD(p.x, p.y) < 1) sp *= 0.62;      // 下水：走不快
     p.x += mx * sp * dt;
     p.y += my * sp * dt;
-    W.collide(p, p.r, {});
+    W.collide(p, p.r, { swim: !!(lake && (lake.fight || lake.octoDead)) });
     p.moving = l > 0;
     if (p.moving) p.anim += dt;
     p.aim = Math.atan2(G.mouse.wy - (p.y - 16), G.mouse.wx - p.x);
@@ -58,6 +62,14 @@
   P.use = function () {
     if (G.player.tool === 'gun') P.shoot(); else P.throwNet();
   };
+  // 被章鱼缠住的时候只能用枪
+  function netBlocked() {
+    if (!(G.lake && G.lake.fight)) return false;
+    G.player.tool = 'gun';
+    FH.UI.toast('被章鱼缠住了，只能用枪！', 'warn');
+    FH.Audio.play('error');
+    return true;
+  }
   P.reload = function () {
     const p = G.player;
     if (p.reloadT > 0 || p.ammo >= P.MAG) return;
@@ -84,10 +96,17 @@
       const h = U.segCircle(ox, oy, ex, ey, a.x, a.y - a.alt - s.r * 0.6, s.r + 5);
       if (h >= 0 && h < t) { t = h; hit = a; }
     }
+    // 章鱼和浮上水面的鱼
+    let lhit = null;
+    const lh = FH.L.ray(ox, oy, ex, ey);
+    if (lh && lh.t < t) { t = lh.t; hit = null; lhit = lh; }
     const hx = ox + dx * RANGE * t, hy = oy + dy * RANGE * t;
     G.tracers.push({ x1: ox + dx * 26, y1: oy + dy * 26, x2: hx, y2: hy, t: 0 });
     if (hit) FH.A.hit(hit, 1, 'gun');
+    else if (lhit) FH.L.hit(lhit);
     else if (tb >= 0) FH.fx.burst(hx, hy, '#d9c9a0', 4);
+    // 和章鱼搏斗时每一枪都很耗体力
+    if (G.lake && G.lake.fight) p.hunger = Math.max(0, p.hunger - FH.L.CFG.shotHunger);
     // 枪声惊动附近的猎物
     for (const a of G.animals) {
       if (a.state !== 'wild' || a === hit) continue;
@@ -103,7 +122,7 @@
   // 网：抛物线飞向鼠标位置，什么都能网住（包括天上的飞禽和猎食者）
   P.throwNet = function () {
     const p = G.player;
-    if (p.netCd > 0) return;
+    if (p.netCd > 0 || netBlocked()) return;
     const ox = p.x, oy = p.y - 16, RANGE = 340;
     let dx = G.mouse.wx - ox, dy = G.mouse.wy - oy, d = Math.hypot(dx, dy);
     if (d < 1) { dx = Math.cos(p.aim); dy = Math.sin(p.aim); d = 1; }
@@ -121,7 +140,8 @@
       n.y = U.lerp(n.y0, n.ty, k);
       n.h = 4 * n.peak * k * (1 - k);
       n.rot += dt * 9;
-      if (n.t >= 1) { n.done = true; FH.fx.burst(n.tx, n.ty, '#e8e0c0', 4); continue; }
+      if (n.t >= 1) { n.done = true; FH.fx.burst(n.tx, n.ty, '#e8e0c0', 4); FH.L.netLand(n); continue; }
+      if (FH.L.netSweep(n)) { n.done = true; continue; }
       for (const a of G.animals) {
         if (a.state !== 'wild' && a.state !== 'leaving') continue;
         const s = FH.A.species(a.sp);
@@ -157,7 +177,7 @@
     let got = false;
     for (const k of G.pickups) {
       k.t += dt;
-      if (k.t > 150) { k.done = true; continue; } // 放太久会消失
+      if (k.t > P.FOOD_LIFE) { k.done = true; continue; } // 食物放不了多久就会消失
       if (k.t > 0.3 && U.dist(k.x, k.y, p.x, p.y) < p.r + 20) {
         G.inv[k.type]++;
         G.pickAcc[k.type] = (G.pickAcc[k.type] || 0) + 1;
@@ -252,7 +272,7 @@
     ctx.restore();
   };
   P.drawPickup = function (ctx, k) {
-    if (k.t > 135 && Math.floor(k.t * 6) % 2 === 0) return; // 快消失时闪烁
+    if (k.t > P.FOOD_LIFE - 3 && Math.floor(k.t * 6) % 2 === 0) return; // 快消失时闪烁
     const bob = -Math.abs(Math.sin(k.t * 3)) * 4;
     ctx.fillStyle = 'rgba(0,0,0,0.2)';
     U.ell(ctx, k.x, k.y + 3, 9, 4);
@@ -264,6 +284,16 @@
       U.ell(ctx, k.x - 2, k.y - 3 + bob, 9, 7, -0.3);
       ctx.fillStyle = '#d9736a';
       U.ell(ctx, k.x - 4, k.y - 6 + bob, 4, 2.5, -0.3);
+    } else if (k.type === 'fish') {
+      ctx.save();
+      ctx.translate(k.x, k.y - 4 + bob);
+      ctx.rotate(-0.35);
+      ctx.fillStyle = '#f08a3c';
+      U.ell(ctx, 0, 0, 11, 5.5);
+      ctx.beginPath(); ctx.moveTo(-9, 0); ctx.lineTo(-17, -6); ctx.lineTo(-17, 6); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = '#ffffff'; U.circ(ctx, 6, -1.5, 2.4);
+      ctx.fillStyle = '#1c1c1c'; U.circ(ctx, 6.6, -1.5, 1.1);
+      ctx.restore();
     } else {
       ctx.fillStyle = '#7b3fb0';
       U.circ(ctx, k.x - 4, k.y - 3 + bob, 5); U.circ(ctx, k.x + 4, k.y - 3 + bob, 5); U.circ(ctx, k.x, k.y - 8 + bob, 5);
