@@ -158,14 +158,15 @@
   };
 
   // ---------- 湖里的鱼 ----------
+  // 捕到的鱼：网住的在网兜里扑腾（net），打中的翻了肚皮；走过去就收进背包
   function takeFish(f, how) {
     const S = G.lake, i = S.fish.indexOf(f);
     if (i >= 0) S.fish.splice(i, 1);
-    G.pickups.push({ type: 'fish', x: f.x, y: f.y, t: 0 });
+    G.pickups.push({ type: 'fish', x: f.x, y: f.y, t: 0, net: how === 'net', a: f.a, col: f.col });
     G.stats.fishCaught++;
     FH.fx.burst(f.x, f.y, '#cfefff', 8);
     FH.Audio.play(how === 'net' ? 'catch' : 'hit');
-    FH.UI.toast(how === 'net' ? '网到一条鱼！走过去捡起来' : '打中一条鱼！走过去捡起来', 'good');
+    FH.UI.toast(how === 'net' ? '网住了一条鱼！走过去收进背包' : '打中一条鱼！走过去捡起来', 'good');
   }
   // 网落在湖里：附近的鱼被惊动，浮上水面
   L.netLand = function (n) {

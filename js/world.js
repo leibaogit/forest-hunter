@@ -23,7 +23,8 @@
     { name: '南门', cx: (GATE_S.x1 + GATE_S.x2) / 2, cy: HOME.y + HOME.h, ox: (GATE_S.x1 + GATE_S.x2) / 2, oy: HOME.y + HOME.h + 50, ix: (GATE_S.x1 + GATE_S.x2) / 2, iy: HOME.y + HOME.h - 40 },
     { name: '东门', cx: HOME.x + HOME.w, cy: (GATE_E.y1 + GATE_E.y2) / 2, ox: HOME.x + HOME.w + 50, oy: (GATE_E.y1 + GATE_E.y2) / 2, ix: HOME.x + HOME.w - 40, iy: (GATE_E.y1 + GATE_E.y2) / 2 },
   ];
-  // 院门道具：装在院门上（g.door），关着的时候挡人挡狼，狼会把它抓坏
+  // 院门：开局就装好并且关着（g.door），不是道具。关着的时候挡人挡狼，狼进不来只能在门外抓门。
+  // DOOR_HP 是耐久：现在设得很大，狼抓不坏；想让它能被狼抓坏（抓坏后明早修好）就改小，比如 8
   W.DOOR_HP = 800000000000000;
   const T = 10; // 围栏厚度
   W.gates[0].doorRect = { x: GATE_S.x1, y: HOME.y + HOME.h - T, w: GATE_S.x2 - GATE_S.x1, h: T };
@@ -112,7 +113,7 @@
 
   W.build = function () {
     W.rects = makeRects();
-    for (const g of W.gates) g.door = null;
+    for (const g of W.gates) g.door = { closed: true, hp: W.DOOR_HP, max: W.DOOR_HP, shake: 0, broken: false };
     W.trees = []; W.rocks = []; W.bushes = []; W.ripples = [];
     const r = U.rng(20251226);
     const cell = 60;
@@ -516,10 +517,11 @@
   }
 
   // 把视野内的静态物体加入绘制列表（按 y 排序，和角色一起画）
-  // 院门：关着是一排横木板，开着是两扇板向院内打开
+  // 院门：关着是一排横木板，开着（或者被狼抓坏）是两扇板向院内打开
   function drawGate(ctx, g) {
     const d = g.door;
     if (!d) return;
+    ctx.globalAlpha = d.broken ? 0.55 : 1;
     const sh = d.shake > 0 ? Math.sin(d.shake * 70) * 2.5 : 0;
     ctx.save();
     ctx.translate(sh, 0);
@@ -558,17 +560,21 @@
       }
     }
     ctx.restore();
+    ctx.globalAlpha = 1;
   }
   // 院门的耐久条（照明之后绘制）
   W.drawGateStatus = function (ctx, g) {
     const d = g.door;
-    if (!d || (!d.closed && d.hp >= d.max)) return;
+    if (!d || (!d.closed && !d.broken && d.hp >= d.max)) return;
     const f = U.clamp(d.hp / d.max, 0, 1), w = 44;
     const x = g.cx - w / 2, y = (g.oy > g.cy ? g.cy : g.cy - 30) - 44;
-    ctx.fillStyle = 'rgba(0,0,0,0.55)'; ctx.fillRect(x - 1, y - 1, w + 2, 7);
-    ctx.fillStyle = f > 0.35 ? '#f0b03a' : '#ff4b3e'; ctx.fillRect(x, y, w * f, 5);
+    // 耐久条只在门受损或被抓住的时候显示
+    if (d.broken || d.hp < d.max) {
+      ctx.fillStyle = 'rgba(0,0,0,0.55)'; ctx.fillRect(x - 1, y - 1, w + 2, 7);
+      ctx.fillStyle = f > 0.35 ? '#f0b03a' : '#ff4b3e'; ctx.fillRect(x, y, w * f, 5);
+    }
     ctx.fillStyle = '#fff'; ctx.font = 'bold 11px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
-    ctx.fillText(g.name + (d.closed ? '（关）' : '（开）'), g.cx, y - 4);
+    ctx.fillText(g.name + (d.broken ? '（坏）' : d.closed ? '（关）' : '（开）'), g.cx, y - 4);
   };
 
   W.addDrawables = function (list, vx, vy, vw, vh) {

@@ -26,61 +26,56 @@
   function openDoorNear(p) {
     let best = null, bd = 1e9;
     for (const gt of W.gates) {
-      if (!gt.door || gt.door.closed) continue;
+      if (!gt.door || gt.door.broken || gt.door.closed) continue;
       const d = U.dist(p.x, p.y, gt.cx, gt.cy);
       if (d < bd) { bd = d; best = gt; }
     }
     return best;
   }
-  // 只有站在院门口、木屋里或院子里才能关门（免得把自己关在外面）
-  H.canClose = function () {
+  // 人在院子里、木屋里，或者站在院门口
+  H.inYard = function () {
     const p = G.player;
     return H.inCompound(p.x, p.y) || H.inCabin(p.x, p.y) || inDoorway(p.x, p.y);
   };
   function closeDoor(g) {
     const p = G.player;
+    const wasIn = H.inCompound(p.x, p.y);
     g.door.closed = true;
     W.collide(p, p.r, {});
-    if (!H.inCompound(p.x, p.y)) { p.x = g.ix; p.y = g.iy; } // 站在门口关门：人被挤进院子里
+    // 正好站在门洞里：人被挤到原来那一侧（里侧的进院子，外侧的留在门外）
+    if (wasIn && !H.inCompound(p.x, p.y)) { p.x = g.ix; p.y = g.iy; }
+    else if (!wasIn && H.inCompound(p.x, p.y)) { p.x = g.ox; p.y = g.oy; }
     FH.Audio.play('gate');
     FH.UI.toast(g.name + '关上了', 'good');
   }
-  // 按 C：走到院子门口时给这个门装上院门；装好之后开关门。关门只限人在门口 / 木屋 / 院子里
+  // 按 C：开关院门。人在院门口时，里外都能关；不在门口时，只有在院子 / 木屋里才能关
   H.gateAction = function () {
     const p = G.player, g = nearGate(p);
     if (!g) {
-      if (!H.canClose()) { FH.UI.toast('走到院子门口才能装门、开关门', ''); return; }
+      if (!H.inYard()) { FH.UI.toast('走到院子门口才能开关门', ''); return; }
       // 人在院子或木屋里：把最近的一扇开着的院门关上
       const best = openDoorNear(p);
-      if (!best) { FH.Audio.play('error'); FH.UI.toast('这里没有院门。走到院子门口按 C 装上', ''); return; }
+      if (!best) { FH.Audio.play('error'); FH.UI.toast('没有开着的院门可以关', ''); return; }
       closeDoor(best);
       return;
     }
-    if (!g.door) {
-      if (G.inv.door <= 0) { FH.Audio.play('error'); FH.UI.toast('没有院门了（每天早上补到 2 扇）', 'warn'); return; }
-      G.inv.door--;
-      g.door = { closed: false, hp: W.DOOR_HP, max: W.DOOR_HP, shake: 0 };
-      FH.Audio.play('gate');
-      FH.UI.toast(g.name + '装上了院门，再按 C 关门', 'good');
-      return;
-    }
-    if (g.door.closed) {
-      g.door.closed = false;
+    const d = g.door;
+    if (d.broken) { FH.Audio.play('error'); FH.UI.toast(g.name + '被狼抓坏了，明早才能修好', 'warn'); return; }
+    if (d.closed) {
+      d.closed = false;
       FH.Audio.play('gate');
       FH.UI.toast(g.name + '打开了', '');
       return;
     }
-    if (!H.canClose()) { FH.Audio.play('error'); FH.UI.toast('只能从院子里面关门', 'warn'); return; }
     closeDoor(g);
   };
   H.gatePrompt = function () {
     const p = G.player, g = nearGate(p);
     if (g) {
-      if (!g.door) return G.inv.door > 0 ? 'C  给' + g.name + '装上院门（还有 ' + G.inv.door + ' 扇）' : '没有院门了（每天早上补到 2 扇）';
-      if (g.door.closed) return 'C  打开' + g.name;
-      return H.canClose() ? 'C  关上' + g.name : '只能从院子里面关门';
+      if (g.door.broken) return g.name + '被狼抓坏了，明早才能修好';
+      return g.door.closed ? 'C  打开' + g.name : 'C  关上' + g.name;
     }
-    if (H.canClose()) {
+    if (H.inYard()) {
       const best = openDoorNear(p);
       if (best) return 'C  关上' + best.name;
     }
@@ -307,7 +302,14 @@
     for (const bush of W.bushes) bush.berries = bush.max;
     A.fill();
     let sub = '该出门捕猎了';
-    if (G.inv.door < 2) { G.inv.door = 2; sub = '院门补到 2 扇 · ' + sub; }
+    // 夜里被狼抓坏的院门，天亮修好
+    let fixed = 0;
+    for (const g of W.gates) {
+      if (!g.door) continue;
+      g.door.hp = g.door.max;
+      if (g.door.broken) { g.door.broken = false; fixed++; }
+    }
+    if (fixed) sub = '院门修好了 · ' + sub;
     if (slept) {
       if (p.hunger > 0) { p.hp = Math.min(100, p.hp + 45); p.hunger = Math.max(0, p.hunger - 20); }
       else { sub = '饿着肚子没睡好 · ' + sub; }

@@ -12,7 +12,7 @@
 
   P.create = function (x, y) {
     return {
-      x, y, r: 14, hp: 100, hunger: 80, dir: 1, aim: 0, tool: 'gun', ammo: P.MAG, reloadT: 0, fireCd: 0,
+      x, y, r: 14, hp: 100, hunger: 80, dir: 1, face: 'down', aim: 0, tool: 'gun', ammo: P.MAG, reloadT: 0, fireCd: 0,
       netCd: 0, hurtT: 0, actCd: 0, moving: false, anim: 0, carry: [], hungerWarn: 0,
     };
   };
@@ -36,7 +36,11 @@
     p.moving = l > 0;
     if (p.moving) p.anim += dt;
     p.aim = Math.atan2(G.mouse.wy - (p.y - 16), G.mouse.wx - p.x);
-    p.dir = Math.cos(p.aim) >= 0 ? 1 : -1;
+    // 走动时身体朝向跟着走的方向：左右走是侧面，向上走是背影，向下走是正面；站住后保持最后的朝向
+    if (p.moving) {
+      if (Math.abs(mx) >= Math.abs(my)) { p.face = mx > 0 ? 'right' : 'left'; p.dir = mx > 0 ? 1 : -1; }
+      else p.face = my > 0 ? 'down' : 'up';
+    }
 
     if (p.fireCd > 0) p.fireCd -= dt;
     if (p.netCd > 0) p.netCd -= dt;
@@ -202,9 +206,10 @@
     const p = G.player;
     ctx.fillStyle = 'rgba(0,0,0,0.25)';
     U.ell(ctx, p.x, p.y + 2, 14, 6);
-    // 背上的猎物：一个个网兜
-    p.carry.forEach((a, i) => {
-      const bx = p.x - p.dir * 14, by = p.y - 22 - i * 14;
+    const up = p.face === 'up', down = p.face === 'down';
+    // 背上的猎物：一个个网兜（背影时背在背中间，画在身体上面；其余时候挂在身后一侧）
+    const bundles = () => p.carry.forEach((a, i) => {
+      const bx = up ? p.x : p.x - p.dir * 14, by = p.y - 22 - i * 14;
       ctx.fillStyle = BUNDLE_COL[a.sp];
       U.ell(ctx, bx, by, 11, 8.5);
       ctx.strokeStyle = 'rgba(244,238,214,0.95)'; ctx.lineWidth = 1.1;
@@ -212,9 +217,9 @@
       for (let d = -14; d <= 14; d += 6) { ctx.moveTo(bx + d, by - 9); ctx.lineTo(bx + d + 6, by + 9); ctx.moveTo(bx + d, by - 9); ctx.lineTo(bx + d - 6, by + 9); }
       ctx.stroke();
     });
+    if (!up) bundles();
     ctx.save();
     ctx.translate(p.x, p.y);
-    ctx.scale(p.dir, 1);
     const sw = p.moving ? Math.sin(p.anim * 11) * 5 : 0;
     ctx.fillStyle = '#3b4a5a';
     ctx.fillRect(-7 + sw, -13, 6, 13); ctx.fillRect(1 - sw, -13, 6, 13);
@@ -224,17 +229,28 @@
     rr(ctx, -10, -33, 20, 23, 6); ctx.fill();
     ctx.fillStyle = '#6b4226';
     ctx.fillRect(-10, -16, 20, 3);
+    if (up) {
+      // 背影：两条背带
+      ctx.fillStyle = '#6b4226'; ctx.fillRect(-7, -32, 2.5, 15); ctx.fillRect(4.5, -32, 2.5, 15);
+    } else if (down) {
+      // 正面：衣襟
+      ctx.fillStyle = '#4c6638'; ctx.fillRect(-1, -32, 2, 15);
+    }
     ctx.fillStyle = '#f0c9a0';
     U.circ(ctx, 0, -40, 8);
+    if (up) { ctx.fillStyle = '#5a3d28'; U.ell(ctx, 0, -39.5, 7.6, 6.5); } // 后脑勺的头发
     ctx.fillStyle = '#7a5230';
     U.ell(ctx, 0, -46, 13, 3.5);
     rr(ctx, -7, -55, 14, 10, 4); ctx.fill();
     ctx.fillStyle = '#c9a15a';
     ctx.fillRect(-7, -48, 14, 2);
     ctx.fillStyle = '#1c1c1c';
-    U.circ(ctx, 4, -40, 1.3);
+    if (p.face === 'right') U.circ(ctx, 4, -40, 1.3);
+    else if (p.face === 'left') U.circ(ctx, -4, -40, 1.3);
+    else if (down) { U.circ(ctx, -3, -40, 1.3); U.circ(ctx, 3, -40, 1.3); }
     if (p.hurtT > 0.3) { ctx.globalAlpha = 0.5; ctx.fillStyle = '#ff4b3e'; rr(ctx, -11, -56, 22, 58, 8); ctx.fill(); }
     ctx.restore();
+    if (up) bundles();
     // 手里的装备：始终指向准星
     ctx.save();
     ctx.translate(p.x, p.y - 24);
@@ -285,15 +301,33 @@
       ctx.fillStyle = '#d9736a';
       U.ell(ctx, k.x - 4, k.y - 6 + bob, 4, 2.5, -0.3);
     } else if (k.type === 'fish') {
-      ctx.save();
-      ctx.translate(k.x, k.y - 4 + bob);
-      ctx.rotate(-0.35);
-      ctx.fillStyle = '#f08a3c';
-      U.ell(ctx, 0, 0, 11, 5.5);
-      ctx.beginPath(); ctx.moveTo(-9, 0); ctx.lineTo(-17, -6); ctx.lineTo(-17, 6); ctx.closePath(); ctx.fill();
-      ctx.fillStyle = '#ffffff'; U.circ(ctx, 6, -1.5, 2.4);
-      ctx.fillStyle = '#1c1c1c'; U.circ(ctx, 6.6, -1.5, 1.1);
-      ctx.restore();
+      if (k.net) {
+        // 被网兜罩着：还在扑腾
+        const sh = Math.sin(k.t * 22) * 1.6;
+        ctx.fillStyle = 'rgba(0,0,0,0.18)';
+        U.ell(ctx, k.x, k.y + 4, 13, 5);
+        ctx.save();
+        ctx.translate(k.x + sh, k.y - 1);
+        ctx.rotate(k.a + Math.sin(k.t * 9) * 0.3);
+        ctx.fillStyle = k.col || '#f08a3c';
+        U.ell(ctx, 0, 0, 12, 6);
+        ctx.beginPath(); ctx.moveTo(-10, 0); ctx.lineTo(-18, -6); ctx.lineTo(-18, 6); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = 'rgba(255,255,255,0.5)'; U.ell(ctx, 1, -2, 5, 1.6);
+        ctx.fillStyle = '#1c1c1c'; U.circ(ctx, 7, -1, 1.3);
+        ctx.restore();
+        FH.A.drawNetOn(ctx, k.x, k.y + 3, 11, sh);
+      } else {
+        // 打死的：翻了肚皮
+        ctx.save();
+        ctx.translate(k.x, k.y - 4 + bob);
+        ctx.rotate(-0.35);
+        ctx.fillStyle = '#f08a3c';
+        U.ell(ctx, 0, 0, 11, 5.5);
+        ctx.beginPath(); ctx.moveTo(-9, 0); ctx.lineTo(-17, -6); ctx.lineTo(-17, 6); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = '#ffffff'; U.circ(ctx, 6, -1.5, 2.4);
+        ctx.fillStyle = '#1c1c1c'; U.circ(ctx, 6.6, -1.5, 1.1);
+        ctx.restore();
+      }
     } else {
       ctx.fillStyle = '#7b3fb0';
       U.circ(ctx, k.x - 4, k.y - 3 + bob, 5); U.circ(ctx, k.x + 4, k.y - 3 + bob, 5); U.circ(ctx, k.x, k.y - 8 + bob, 5);

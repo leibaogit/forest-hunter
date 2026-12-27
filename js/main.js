@@ -9,6 +9,26 @@
   let dpr = 1, last = 0;
 
   const pad = (n) => (n < 10 ? '0' + n : '' + n);
+  // 按键名：有的输入法 / 虚拟键盘不给 e.code，这时退回用 e.key
+  function keyName(e) {
+    if (e.code) return e.code;
+    const k = (e.key || '').toLowerCase();
+    if (k.length === 1 && k >= 'a' && k <= 'z') return 'Key' + k.toUpperCase();
+    if (k.length === 1 && k >= '0' && k <= '9') return 'Digit' + k;
+    if (k === ' ') return 'Space';
+    if (k === 'esc') return 'Escape';
+    if (k === 'enter') return 'Enter';
+    if (k === 'tab') return 'Tab';
+    if (k.indexOf('arrow') === 0) return 'Arrow' + k.charAt(5).toUpperCase() + k.slice(6);
+    return e.key || '';
+  }
+  // 把键盘焦点交还给游戏（点过按钮、或者浏览器把焦点拿走之后）
+  function grabFocus() {
+    const a = document.activeElement;
+    if (a && a !== document.body && a.blur) a.blur();
+    try { window.focus(); } catch (e) { /* 忽略 */ }
+    document.body.classList.remove('nofocus');
+  }
   FH.clockString = function () {
     let t = G.time;
     for (const ph of PHASES) {
@@ -41,7 +61,7 @@
     G.day = 1; G.time = 0; G.clock = 0;
     G.over = false; G.won = false; G.paused = false; G.mapOpen = false; G.sleeping = false; G.sleepDone = false; G.fade = 0;
     G.animals = []; G.pickups = []; G.nets = []; G.tracers = []; G.pickAcc = { berry: 0, meat: 0, fish: 0 };
-    G.inv = { berry: 2, meat: 0, fish: 0, door: 2 };
+    G.inv = { berry: 2, meat: 0, fish: 0 };
     G.stats = { caught: 0, penned: 0, tamed: 0, fed: 0, kills: 0, refunds: 0, ate: false, slept: false, octoKills: 0, fishCaught: 0, pondAdded: 0, lost: 0, doorsLost: 0 };
     G.codex = {};
     A.ORDER.forEach((k) => (G.codex[k] = false));
@@ -49,7 +69,7 @@
     G.raid = null;
     W.build();
     FH.L.reset();
-    G.player = P.create(1665, 1470);
+    G.player = P.create(1800, 1490); // 出生在南门里的路上，一眼能看到院门
     A.fill();
     FH.setPhase(0, true);
     centerCamera(true);
@@ -104,8 +124,17 @@
     $('mapview').classList.toggle('hidden', !on);
     if (on) UI.drawBigMap();
   }
+  // 一键全屏：收起所有卡片，地图上什么也不挡；再按一次恢复。
+  // 只收卡片，不请求浏览器全屏：请求全屏会改变窗口和键盘焦点，之后按键就收不到了。
+  function setClean(on) {
+    G.clean = on;
+    document.body.classList.toggle('clean', on);
+    grabFocus();
+  }
+
   function start() {
     FH.Audio.init();
+    grabFocus();
     G.running = true;
     G.paused = false;
     $('start').classList.add('hidden');
@@ -113,12 +142,12 @@
     $('pause').classList.add('hidden');
     $('mapview').classList.add('hidden');
     $('hud').classList.remove('hidden');
-    UI.banner('第 1 天 · 早上', '带上枪和网，出门捕猎吧', 'morning');
+    UI.banner('第 1 天 · 早上', '院门是关着的：走到门口按 C 开门，出门捕猎', 'morning');
   }
   function restart() { G.reset(); start(); }
 
   window.addEventListener('keydown', (e) => {
-    const c = e.code;
+    const c = keyName(e);
     if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(c)) e.preventDefault();
     if (!G.running) { if (c === 'Enter' || c === 'Space') start(); return; }
     if (e.repeat) return;
@@ -128,6 +157,7 @@
       return;
     }
     if (c === 'KeyN') { UI.toggleMute(); return; }
+    if (c === 'KeyV') { setClean(!G.clean); return; }
     if (G.paused || G.over || G.sleeping) return;
     G.keys[c] = true;
     switch (c) {
@@ -143,8 +173,13 @@
       case 'Space': P.use(); break;
     }
   });
-  window.addEventListener('keyup', (e) => { G.keys[e.code] = false; });
-  window.addEventListener('blur', () => { G.keys = {}; G.mouse.down = false; });
+  window.addEventListener('keyup', (e) => { G.keys[keyName(e)] = false; });
+  window.addEventListener('blur', () => {
+    G.keys = {}; G.mouse.down = false;
+    // 焦点被别的窗口 / 输入框拿走：提醒点一下游戏画面
+    if (G.running && !G.over) document.body.classList.add('nofocus');
+  });
+  window.addEventListener('focus', () => document.body.classList.remove('nofocus'));
   document.addEventListener('visibilitychange', () => { if (document.hidden && G.running && !G.over && !G.paused) setPaused(true); });
   window.addEventListener('contextmenu', (e) => e.preventDefault());
   window.addEventListener('resize', resize);
@@ -152,6 +187,7 @@
   canvas.addEventListener('mousedown', (e) => {
     e.preventDefault();
     if (!G.running || G.paused || G.over || G.sleeping) return;
+    grabFocus();
     FH.Audio.init();
     G.mouse.x = e.clientX; G.mouse.y = e.clientY;
     G.mouse.wx = G.cam.x + G.mouse.x / G.zoom; G.mouse.wy = G.cam.y + G.mouse.y / G.zoom;
@@ -307,13 +343,21 @@
     }
   }
 
+  // 某一帧出了错：记一次日志，然后继续跑下一帧（否则整个游戏会卡死、人物动不了）
+  let lastErr = '';
+  function guard(fn) {
+    try { fn(); } catch (e) {
+      const m = String((e && e.stack) || e);
+      if (m !== lastErr) { lastErr = m; console.error(e); }
+    }
+  }
   function frame(ts) {
     const dt = Math.min(0.05, (ts - last) / 1000 || 0);
     last = ts;
-    if (G.running && !G.paused && !G.over) update(dt);
+    if (G.running && !G.paused && !G.over) guard(() => update(dt));
     if (G.player) {
-      render();
-      if (G.running) UI.update();
+      guard(() => render());
+      if (G.running) guard(() => UI.update());
     }
     requestAnimationFrame(frame);
   }

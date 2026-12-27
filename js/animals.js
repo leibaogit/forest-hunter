@@ -146,11 +146,12 @@
     FH.fx.burst(g.cx + U.rand(-14, 14), g.cy - 8, '#c9a36a', 5);
     FH.Audio.play('growl');
     if (d.hp <= 0) {
-      g.door = null;
+      // 抓坏了：这一夜再也关不上，明早修好
+      d.hp = 0; d.broken = true; d.closed = false;
       G.stats.doorsLost++;
       FH.fx.burst(g.cx, g.cy - 8, '#a8743e', 16);
       FH.Audio.play('crash');
-      FH.UI.toast('狼把' + g.name + '抓坏了！', 'bad');
+      FH.UI.toast('狼把' + g.name + '抓坏了！明早才能修好', 'bad');
     }
   }
   // 夜里玩家在院子里：狼从院门进来，抓兽栏里的动物和池塘里的鱼，够得着就咬人
@@ -543,7 +544,7 @@
     },
   };
 
-  function drawNetOn(ctx, x, y, r, shake) {
+  A.drawNetOn = function (ctx, x, y, r, shake) {
     const rx = r + 9, ry = r * 0.95 + 7, cy = y - r * 0.55;
     ctx.save();
     ctx.translate(x + shake, cy);
@@ -561,7 +562,7 @@
     ctx.fillStyle = '#6b5a3a';
     for (let i = 0; i < 8; i++) { const a = (i / 8) * TAU; U.circ(ctx, Math.cos(a) * rx, Math.sin(a) * ry, 2.2); }
     ctx.restore();
-  }
+  };
 
   A.draw = function (ctx, a) {
     const s = SPECIES[a.sp];
@@ -578,7 +579,7 @@
     DRAW[a.sp](ctx, a, sw);
     if (a.hitT > 0) { ctx.globalAlpha = 0.55; ctx.fillStyle = '#ffffff'; U.ell(ctx, 0, -s.r, s.r * 1.1, s.r * 0.9); }
     ctx.restore();
-    if (a.state === 'netted') drawNetOn(ctx, a.x, a.y, s.r, shake);
+    if (a.state === 'netted') A.drawNetOn(ctx, a.x, a.y, s.r, shake);
   };
 
   // 头顶状态（照明之后绘制，夜里也看得清）

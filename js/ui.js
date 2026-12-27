@@ -9,7 +9,7 @@
   const el = {};
   const IDS = ['hud', 'day-label', 'phase-label', 'clock', 'daybar-now', 'hp-fill', 'hp-text', 'hunger-fill', 'hunger-text',
     'quest-list', 'codex-line', 'home-panel', 'pen-summary', 'btn-eat-berry', 'btn-eat-meat', 'btn-feed-all', 'btn-sleep',
-    'prompt', 'tool-gun', 'tool-net', 'ammo-text', 'net-text', 'inv-berry', 'inv-meat', 'inv-fish', 'inv-door', 'carry-slots', 'toasts', 'banner',
+    'prompt', 'tool-gun', 'tool-net', 'ammo-text', 'net-text', 'inv-berry', 'inv-meat', 'inv-fish', 'carry-slots', 'toasts', 'banner',
     'banner-title', 'banner-sub', 'home-arrow', 'home-dist', 'btn-mute', 'minimap', 'bigmap', 'codex-list', 'fade',
     'btn-eat-fish', 'pond-summary', 'boss', 'boss-hp', 'boss-hp-text', 'boss-time', 'boss-time-text'];
 
@@ -93,7 +93,6 @@
     setText(el['inv-berry'], String(G.inv.berry));
     setText(el['inv-meat'], String(G.inv.meat));
     setText(el['inv-fish'], String(G.inv.fish));
-    setText(el['inv-door'], String(G.inv.door));
     const sig = p.carry.map((a) => a.sp).join(',');
     if (el['carry-slots']._sig !== sig) {
       el['carry-slots']._sig = sig;
