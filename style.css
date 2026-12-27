@@ -40,20 +40,11 @@ canvas#game { position: fixed; left: 0; top: 0; width: 100vw; height: 100vh; dis
 .fill.hunger { background: linear-gradient(90deg, #d99a2b, #f1c95a); }
 .bar-num { width: 28px; text-align: right; font-size: 12px; font-variant-numeric: tabular-nums; }
 
-#quests ul { list-style: none; margin: 0; padding: 0; font-size: 13px; line-height: 1.75; }
-#quests li { position: relative; padding-left: 22px; color: #e9e4d2; }
-#quests li::before { content: ""; position: absolute; left: 2px; top: 5px; width: 11px; height: 11px; border: 2px solid #b9b39c; border-radius: 3px; }
-#quests li.done { color: #8fae7c; text-decoration: line-through; text-decoration-color: rgba(143, 174, 124, 0.6); }
-#quests li.done::before { background: #7cc36a; border-color: #7cc36a; }
-#codex-line { margin-top: 6px; padding-top: 6px; border-top: 1px solid rgba(255,255,255,0.12); font-size: 13px; color: #ffd98a; }
 
 #topright { position: absolute; right: 14px; top: 14px; width: 272px; display: flex; flex-direction: column; gap: 10px; }
 #minimap-wrap { padding: 8px; }
 #minimap { width: 254px; height: 183px; display: block; border-radius: 8px; background: #2c4a2f; }
 .mini-hint { margin-top: 4px; font-size: 11px; color: #c9c3ae; text-align: center; }
-#home-panel { pointer-events: auto; }
-#pen-summary { font-size: 12px; line-height: 1.6; color: #e9e4d2; margin-bottom: 8px; }
-#pond-summary { font-size: 12px; line-height: 1.6; color: #bfe3f2; margin-bottom: 8px; }
 #boss { position: absolute; left: 50%; bottom: 118px; transform: translateX(-50%); width: 380px; border-color: rgba(240, 110, 90, 0.6); }
 #boss .panel-title { color: #ff9c8a; }
 .fill.boss { background: linear-gradient(90deg, #8a3fd0, #d06ad6); }
@@ -90,7 +81,7 @@ button.primary:hover { background: #f0b44a; }
 .inv-icon.berry { background: #7a3fa0; }
 .inv-icon.meat { background: #b4483c; }
 .inv-icon.fish { background: #3f86ad; }
-.bag { display: flex; flex-direction: column; gap: 3px; }
+.bag { display: flex; flex-direction: row; align-items: center; gap: 10px; }
 .bag-items { display: flex; align-items: center; gap: 12px; }
 .inv-name { font-size: 11px; color: #c9c3ae; }
 .inv-num { font-size: 16px; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1.1; }
@@ -183,5 +174,4 @@ body.nofocus #focus-hint { opacity: 1; }
 
 @media (max-width: 900px) {
   .cols { grid-template-columns: 1fr; }
-  #quests { display: none; }
 }

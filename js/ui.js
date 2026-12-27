@@ -8,48 +8,22 @@
   const $ = (id) => document.getElementById(id);
   const el = {};
   const IDS = ['hud', 'day-label', 'phase-label', 'clock', 'daybar-now', 'hp-fill', 'hp-text', 'hunger-fill', 'hunger-text',
-    'quest-list', 'codex-line', 'home-panel', 'pen-summary', 'btn-eat-berry', 'btn-eat-meat', 'btn-feed-all', 'btn-sleep',
     'prompt', 'tool-gun', 'tool-net', 'ammo-text', 'net-text', 'inv-berry', 'inv-meat', 'inv-fish', 'carry-slots', 'toasts', 'banner',
     'banner-title', 'banner-sub', 'home-arrow', 'home-dist', 'btn-mute', 'minimap', 'bigmap', 'codex-list', 'fade',
-    'btn-eat-fish', 'pond-summary', 'boss', 'boss-hp', 'boss-hp-text', 'boss-time', 'boss-time-text'];
+    'boss', 'boss-hp', 'boss-hp-text', 'boss-time', 'boss-time-text'];
 
   function setText(e, t) { if (e._t !== t) { e._t = t; e.textContent = t; } }
   function setW(e, pct) { const v = pct.toFixed(1) + '%'; if (e._w !== v) { e._w = v; e.style.width = v; } }
   function show(e, on) { if (e._s !== on) { e._s = on; e.classList.toggle('hidden', !on); } }
-  function setDis(e, on) { if (e._d !== on) { e._d = on; e.disabled = on; } }
 
   UI.init = function () {
     IDS.forEach((id) => (el[id] = $(id)));
-    const bind = (id, fn) => $(id).addEventListener('click', (e) => { e.currentTarget.blur(); fn(); });
-    bind('btn-eat-berry', () => H.eat('berry'));
-    bind('btn-eat-meat', () => H.eat('meat'));
-    bind('btn-eat-fish', () => H.eat('fish'));
-    bind('btn-feed-all', () => H.feedAll());
-    bind('btn-sleep', () => H.sleep());
-    bind('btn-mute', () => UI.toggleMute());
+    $('btn-mute').addEventListener('click', (e) => { e.currentTarget.blur(); UI.toggleMute(); });
   };
   UI.toggleMute = function () {
     FH.Audio.setMuted(!FH.Audio.muted);
     el['btn-mute'].textContent = FH.Audio.muted ? '声音：关' : '声音：开';
   };
-
-  function quests() {
-    const s = G.stats;
-    const kinds = A.ORDER.filter((k) => G.codex[k]).length;
-    return [
-      { t: '用网网住一只动物', d: s.caught > 0 },
-      { t: '背回家，放进兽栏', d: s.penned > 0 },
-      { t: '驯服它', d: s.tamed > 0 },
-      { t: '给驯服的动物喂食', d: s.fed > 0 },
-      { t: '用枪打死动物，得到肉', d: s.kills > 0 },
-      { t: '击毙湖里的大章鱼', d: s.octoKills > 0 },
-      { t: '下湖捕鱼', d: s.fishCaught > 0 },
-      { t: '把鱼放进池塘养大', d: s.pondAdded > 0 },
-      { t: '在木屋里吃饭', d: s.ate },
-      { t: '天黑前回家，上床睡觉', d: s.slept },
-      { t: '驯服全部 8 种动物（' + kinds + ' / 8）', d: kinds >= 8 },
-    ];
-  }
 
   let lastToast = '', lastToastAt = 0, bannerTimer = 0;
   UI.toast = function (msg, cls) {
@@ -104,44 +78,7 @@
       el['carry-slots'].innerHTML = html;
     }
 
-    // 目标
-    const qs = quests(), qsig = qs.map((q) => (q.d ? 1 : 0)).join('');
-    if (el['quest-list']._sig !== qsig) {
-      el['quest-list']._sig = qsig;
-      el['quest-list'].innerHTML = qs.map((q) => '<li class="' + (q.d ? 'done' : '') + '">' + q.t + '</li>').join('');
-      setText(el['codex-line'], '驯服图鉴 ' + A.ORDER.filter((k) => G.codex[k]).length + ' / ' + A.ORDER.length);
-    }
-
-    // 家园面板
-    const inHome = H.inCompound(p.x, p.y), inCabin = H.inCabin(p.x, p.y);
-    show(el['home-panel'], inHome);
-    if (inHome) {
-      const groups = {};
-      let hungry = 0, tamedN = 0;
-      for (const a of G.animals) {
-        if (a.state !== 'penned') continue;
-        const g = (groups[a.sp] = groups[a.sp] || { n: 0, t: 0 });
-        g.n++;
-        if (a.tamed) { g.t++; tamedN++; if (a.satiety < 25) hungry++; }
-      }
-      const keys = Object.keys(groups);
-      let txt = keys.length
-        ? '兽栏：' + keys.map((k) => A.species(k).name + ' ' + groups[k].n + ' 只' + (groups[k].t ? '（' + groups[k].t + ' 已驯服）' : '（未驯服）')).join(' · ')
-        : '兽栏里还没有动物';
-      if (hungry) txt += '\n有 ' + hungry + ' 只动物饿了，快喂食！';
-      if (el['pen-summary']._t !== txt) { el['pen-summary']._t = txt; el['pen-summary'].textContent = txt; el['pen-summary'].style.whiteSpace = 'pre-line'; }
-      setDis(el['btn-eat-berry'], !inCabin || G.inv.berry <= 0 || p.hunger >= 95);
-      setDis(el['btn-eat-meat'], !inCabin || G.inv.meat <= 0 || p.hunger >= 95);
-      setDis(el['btn-eat-fish'], !inCabin || G.inv.fish <= 0 || p.hunger >= 95);
-      setDis(el['btn-feed-all'], tamedN === 0);
-      setDis(el['btn-sleep'], !inCabin || G.phase !== 'night' || H.wolvesOut());
-      // 池塘
-      const pond = G.lake.pond, grown = FH.L.pondGrown();
-      let ptxt = pond.length
-        ? '池塘：' + pond.length + ' / ' + FH.L.CFG.pondMax + ' 条鱼' + (grown ? '（' + grown + ' 条已长大）' : '（每天早上长大一圈）')
-        : '池塘里还没有鱼：去湖里捕几条回来';
-      if (el['pond-summary']._t !== ptxt) { el['pond-summary']._t = ptxt; el['pond-summary'].textContent = ptxt; }
-    }
+    const inHome = H.inCompound(p.x, p.y);
 
     // 交互提示
     const it = G.over || G.sleeping ? null : H.find();
